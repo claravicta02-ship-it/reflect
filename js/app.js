@@ -2,9 +2,10 @@ import * as db from './db.js';
 import { parse, detectBank, normalize } from './parser.js';
 import { categoriesFor, suggestCategory, learningKey, iconFor } from './categorizer.js';
 import { readLines } from './ocr.js';
+import { initPages, pageActions, pageInput, pageChange, renderGoals, renderGlow, renderMindset, prepareGlow, prepareMindset, todayResolutionsCard, todayReviewCard, habitSummary, openReview as openMonthReview, renderReviews, reviewInput, GOAL_YEAR } from './pages.js';
 import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.1';
+const VERSION = '1.2';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
@@ -34,6 +35,12 @@ const state = {
   rules: [],
   diary: [],
   investments: [],
+  goals: [],
+  habits: [],
+  checks: [],
+  notes: [],
+  goalArea: null,
+  hardLevel: 1,
   tab: localStorage.getItem('tab') || 'today',
   month: monthKey(new Date()),
   catFilter: null,
@@ -153,9 +160,11 @@ function lineChart(points, { height = 160, yLabels = short, yMin, yMax, yTicks, 
 
 function render() {
   localStorage.setItem('tab', state.tab);
-  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === state.tab);
+  const tabKey = ['invest', 'settings', 'more'].includes(state.tab) ? 'more' : state.tab;
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === tabKey);
+  document.body.dataset.page = state.tab;
   const view = $('#view');
-  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, invest: renderInvest, settings: renderSettings }[state.tab]();
+  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, goals: renderGoals, glow: renderGlow, mindset: renderMindset, more: renderMore, invest: renderInvest, settings: renderSettings }[state.tab]();
   countUp(view, (v, sign) => (sign ? signedIdr(v) : idr(v)));
   if (state.tab === 'settings') fillStorageInfo();
 }
@@ -186,6 +195,18 @@ function closeSheet() {
 }
 const sheetHead = (title, left = '<button class="plain" data-action="close-sheet">Close</button>', right = '<span style="width:60px"></span>') =>
   `<div class="sheet-head">${left}<h3>${esc(title)}</h3>${right}</div>`;
+
+// ---------- More ----------
+
+function renderMore() {
+  return `<h1>More</h1>
+  <div class="grid2">
+    <div class="tile tap" data-action="go-tab" data-tab="invest"><div style="font-size:32px">📈</div><b>Investments</b><div class="small muted">Stockbit, Gotrade, Pluang, Binance, MEXC</div></div>
+    <div class="tile tap" data-action="go-tab" data-tab="settings"><div style="font-size:32px">⚙️</div><b>Settings</b><div class="small muted">PIN, backup, your name and budget</div></div>
+  </div>
+  <h2>Monthly reviews</h2>
+  ${renderReviews()}`;
+}
 
 // ---------- Today ----------
 
@@ -232,6 +253,22 @@ function renderToday() {
     <div style="margin-top:14px;font-weight:600">How are you feeling today?</div>
     <div class="moods">${MOODS.map(([f, l], i) => `<button data-action="checkin" data-mood="${i + 1}" class="${todayEntry?.mood === i + 1 ? 'on' : ''}"><span>${f}</span>${l}</button>`).join('')}</div>
     ${todayEntry ? `<div style="margin-top:12px"><button data-action="open-diary" data-id="${todayEntry.id}" style="background:rgba(255,255,255,.95);color:var(--accent)">${todayEntry.text.trim() ? 'Continue writing →' : 'Add a few words →'}</button></div>` : ''}
+  </div>
+
+  <div style="margin-top:12px">${todayResolutionsCard()}</div>
+  ${todayReviewCard() ? `<div style="margin-top:12px">${todayReviewCard()}</div>` : ''}
+
+  <div class="grid2" style="margin-top:12px">
+    <div class="tile tap glow-tile" data-action="go-tab" data-tab="glow">
+      <div class="small">💖 Glow today</div>
+      <div class="big">${habitSummary('glow').done}/${habitSummary('glow').total}</div>
+      <div class="small">${habitSummary('glow').done === habitSummary('glow').total && habitSummary('glow').total ? 'All glowed up ✨' : 'Self-care checklist'}</div>
+    </div>
+    <div class="tile tap mind-tile" data-action="go-tab" data-tab="mindset">
+      <div class="small">💪 Non-negotiables</div>
+      <div class="big">${habitSummary('mindset').done}/${habitSummary('mindset').total}</div>
+      <div class="small">${habitSummary('mindset').streak ? `🔥 ${habitSummary('mindset').streak}-day perfect streak` : 'Stay disciplined today'}</div>
+    </div>
   </div>
 
   <div class="grid2" style="margin-top:12px">
@@ -1016,6 +1053,8 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Events ----------
 
 const actions = {
+  ...pageActions,
+  'open-review': (el) => openMonthReview(el.dataset.month),
   'go-tab': (el) => {
     state.tab = el.dataset.tab;
     render();
@@ -1222,6 +1261,7 @@ document.addEventListener('keydown', (ev) => {
 
 document.addEventListener('change', (ev) => {
   const el = ev.target;
+  if (pageChange(el)) return;
   if (el.dataset.change === 'import-files') {
     const files = [...el.files];
     el.value = '';
@@ -1258,6 +1298,8 @@ document.addEventListener('change', (ev) => {
 
 document.addEventListener('input', (ev) => {
   const el = ev.target;
+  if (el.dataset.goalStep || el.dataset.g === 'type' || el.dataset.g === 'area') return; // handled on change
+  if (reviewInput(el) || pageInput(el)) return;
   if (el.dataset.change === 'diary-search') {
     state.diarySearch = el.value;
     $('#diary-list').innerHTML = diaryList();
@@ -1302,8 +1344,10 @@ document.addEventListener('input', (ev) => {
 
 async function start() {
   try {
-    const [money, rules, diary, investments] = await Promise.all(db.STORES.map((s) => db.getAll(s)));
-    Object.assign(state, { money, rules, diary, investments });
+    const all = await Promise.all(db.STORES.map((s) => db.getAll(s)));
+    db.STORES.forEach((name, i) => (state[name] = all[i]));
+    await prepareGlow();
+    await prepareMindset();
   } catch (e) {
     $('#view').innerHTML = `<div class="banner">Reflect couldn't open its storage: ${esc(e.message)}. If you're in a Private Browsing tab, open Reflect in a normal tab.</div>`;
     return;
@@ -1317,4 +1361,9 @@ async function start() {
   }
 }
 
+initPages({
+  state, db, esc, idr, signedIdr, num, short, digits, today, ymd, fromYmd, dayLabel, monthLabel, toast,
+  openSheet, closeSheet, renderSheet, sheetHead, render, confetti, ring, MOODS, MOOD_COLORS, iconFor,
+  sheet: () => sheet,
+});
 start();

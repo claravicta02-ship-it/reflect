@@ -1,8 +1,8 @@
 // Tiny IndexedDB wrapper. All data lives in this browser on this iPad.
 
 const DB_NAME = 'reflect';
-const VERSION = 1;
-export const STORES = ['money', 'rules', 'diary', 'investments'];
+const VERSION = 2;
+export const STORES = ['money', 'rules', 'diary', 'investments', 'goals', 'habits', 'checks', 'notes'];
 
 let dbPromise = null;
 
