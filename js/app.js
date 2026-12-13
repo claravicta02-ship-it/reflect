@@ -2,8 +2,9 @@ import * as db from './db.js';
 import { parse, detectBank, normalize } from './parser.js';
 import { categoriesFor, suggestCategory, learningKey, iconFor } from './categorizer.js';
 import { readLines } from './ocr.js';
+import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
@@ -33,11 +34,15 @@ const state = {
   rules: [],
   diary: [],
   investments: [],
-  tab: localStorage.getItem('tab') || 'money',
+  tab: localStorage.getItem('tab') || 'today',
   month: monthKey(new Date()),
   catFilter: null,
   diarySearch: '',
   diaryTag: null,
+  calDay: null,
+  pixelYear: new Date().getFullYear(),
+  pixelDay: null,
+  invSel: null,
 };
 let sheet = null; // { render(), ...data } for the open panel
 
@@ -150,7 +155,9 @@ function render() {
   localStorage.setItem('tab', state.tab);
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === state.tab);
   const view = $('#view');
-  view.innerHTML = { money: renderMoney, diary: renderDiary, invest: renderInvest, settings: renderSettings }[state.tab]();
+  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, invest: renderInvest, settings: renderSettings }[state.tab]();
+  countUp(view, (v, sign) => (sign ? signedIdr(v) : idr(v)));
+  if (state.tab === 'settings') fillStorageInfo();
 }
 
 function renderSheet() {
@@ -180,25 +187,148 @@ function closeSheet() {
 const sheetHead = (title, left = '<button class="plain" data-action="close-sheet">Close</button>', right = '<span style="width:60px"></span>') =>
   `<div class="sheet-head">${left}<h3>${esc(title)}</h3>${right}</div>`;
 
+// ---------- Today ----------
+
+function promptOfDay() {
+  const d = new Date();
+  const dayOfYear = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
+  return PROMPTS[dayOfYear % PROMPTS.length];
+}
+const sumOut = (list) => list.filter((e) => !e.isIncome).reduce((s, e) => s + e.amount, 0);
+
+function renderToday() {
+  const name = localStorage.getItem('name');
+  const h = new Date().getHours();
+  const greet = h < 11 ? 'Good morning' : h < 15 ? 'Good afternoon' : h < 19 ? 'Good evening' : 'Good night';
+  const todayEntry = state.diary.filter((e) => e.date === today()).pop();
+  const month = monthKey(new Date());
+  const dayNum = new Date().getDate();
+  const spent = sumOut(state.money.filter((e) => e.date.startsWith(month)));
+  const spentPrev = sumOut(state.money.filter((e) => e.date.startsWith(prevMonthKey(month)) && Number(e.date.slice(8)) <= dayNum));
+  const diff = spentPrev ? ((spent - spentPrev) / spentPrev) * 100 : null;
+  const budget = Number(localStorage.getItem('budget') || 0);
+  const byCat = Object.entries(monthTotals(month)).sort((a, b) => b[1] - a[1]);
+  const plats = platforms();
+  const invTotal = plats.reduce((s, p) => s + (latest(p)?.value || 0), 0);
+  const snapDays = [...new Set(state.investments.map((x) => x.date))].sort();
+  const invPrev = snapDays.length >= 2 ? plats.reduce((s, p) => s + (latest(p, snapDays[snapDays.length - 2])?.value || 0), 0) : null;
+  const invDiff = invPrev ? ((invTotal - invPrev) / invPrev) * 100 : null;
+  const moods = moodByDay();
+  const week = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    week.push({ key: ymd(d), label: d.toLocaleDateString('en-GB', { weekday: 'narrow' }), mood: moods[ymd(d)] });
+  }
+  const now = new Date();
+  const md = `-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const memory = state.diary.find((e) => e.date.endsWith(md) && !e.date.startsWith(String(now.getFullYear())) && e.text.trim());
+  const n = streak();
+
+  return `
+  <div class="hero">
+    <h1>${greet}${name ? ', ' + esc(name) : ''} ${h < 19 ? '☀️' : '🌙'}</h1>
+    <div class="sub">${longDay(today())}</div>
+    <div style="margin-top:14px;font-weight:600">How are you feeling today?</div>
+    <div class="moods">${MOODS.map(([f, l], i) => `<button data-action="checkin" data-mood="${i + 1}" class="${todayEntry?.mood === i + 1 ? 'on' : ''}"><span>${f}</span>${l}</button>`).join('')}</div>
+    ${todayEntry ? `<div style="margin-top:12px"><button data-action="open-diary" data-id="${todayEntry.id}" style="background:rgba(255,255,255,.95);color:var(--accent)">${todayEntry.text.trim() ? 'Continue writing →' : 'Add a few words →'}</button></div>` : ''}
+  </div>
+
+  <div class="grid2" style="margin-top:12px">
+    <div class="tile tap" data-action="go-tab" data-tab="diary">
+      <div class="small muted">Writing streak</div>
+      <div class="streak">${n ? '<span class="flame">🔥</span> ' : '✨ '}${n} <span class="small muted" style="font-weight:400">day${n === 1 ? '' : 's'}</span></div>
+      <div class="week">${week.map((d) => `<div class="d"><b style="${d.mood ? `background:${MOOD_COLORS[d.mood - 1]}` : ''}">${d.mood ? MOODS[d.mood - 1][0] : ''}</b>${d.label}</div>`).join('')}</div>
+    </div>
+    <div class="tile tap" data-action="go-tab" data-tab="money">
+      <div class="small muted">Spent in ${new Date().toLocaleDateString('en-GB', { month: 'long' })}</div>
+      ${budget ? `<div class="row">${ring(spent / budget, { size: 92, thickness: 10, color: spent > budget ? 'var(--red)' : spent / budget > 0.85 ? 'var(--serious)' : 'var(--accent)', label: Math.round((spent / budget) * 100) + '%', sub: 'budget' })}
+        <div><div class="big" data-count="${spent}">${idr(spent)}</div><div class="small muted">${idr(Math.max(0, budget - spent))} left</div></div></div>`
+        : `<div class="big" data-count="${spent}">${idr(spent)}</div>`}
+      <div class="small">${diff == null ? '<span class="muted">Import a few screenshots to compare months.</span>'
+        : `<span class="${diff > 0 ? 'delta-bad' : 'delta-good'}">${diff > 0 ? '▲' : '▼'} ${Math.abs(Math.round(diff))}%</span> <span class="muted">vs. this time last month</span>`}</div>
+      ${byCat[0] ? `<div class="small muted">Biggest: ${iconFor(byCat[0][0])} ${esc(byCat[0][0])} (${short(byCat[0][1])})</div>` : ''}
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <div class="small muted">Today's question</div>
+    <div class="quote" style="margin:6px 0 12px">“${esc(promptOfDay())}”</div>
+    <button class="primary" data-action="answer-prompt">✏️ Write about it</button>
+  </div>
+
+  <div class="grid2" style="margin-top:12px">
+    <div class="tile tap" data-action="go-tab" data-tab="invest">
+      <div class="small muted">Investments</div>
+      <div class="big" data-count="${invTotal}">${idr(invTotal)}</div>
+      <div class="small">${invDiff == null ? '<span class="muted">Update your values monthly to see the trend.</span>'
+        : `<span class="${invDiff >= 0 ? 'delta-good' : 'delta-bad'}">${invDiff >= 0 ? '▲' : '▼'} ${Math.abs(invDiff).toFixed(1)}%</span> <span class="muted">since last update</span>`}</div>
+    </div>
+    ${memory ? `<div class="tile tap" data-action="open-diary" data-id="${memory.id}">
+      <div class="small muted">On this day, ${memory.date.slice(0, 4)}</div>
+      <div>${MOODS[memory.mood - 1][0]} ${esc(memory.text.trim().slice(0, 140))}${memory.text.trim().length > 140 ? '…' : ''}</div>
+    </div>` : `<label class="tile tap">
+      <div class="small muted">Quick add</div>
+      <div><b>📷 Import bank screenshots</b></div>
+      <div class="small muted">BCA, OCBC or Jago. Read on your iPad.</div>
+      <input type="file" accept="image/*" multiple hidden data-change="import-files">
+    </label>`}
+  </div>`;
+}
+
+const MILESTONES = [3, 7, 14, 30, 50, 100, 200, 365];
+function celebrate() {
+  const n = streak();
+  const done = Number(localStorage.getItem('celebrated') || 0);
+  const isFirst = state.diary.length === 1 && !localStorage.getItem('celebratedFirst');
+  if (isFirst) {
+    localStorage.setItem('celebratedFirst', '1');
+    confetti();
+    toast('Your first entry. Welcome to Reflect ✨');
+  } else if (MILESTONES.includes(n) && n > done) {
+    localStorage.setItem('celebrated', String(n));
+    confetti();
+    toast(`🔥 ${n}-day streak! Keep it up`);
+  }
+}
+
 // ---------- Money ----------
 
 function monthEntries() {
   return state.money.filter((e) => e.date.startsWith(state.month));
 }
 
+function monthTotals(key) {
+  const out = {};
+  for (const e of state.money) if (!e.isIncome && e.date.startsWith(key)) out[e.category] = (out[e.category] || 0) + e.amount;
+  return out;
+}
+function prevMonthKey(key) {
+  const [y, m] = key.split('-').map(Number);
+  return monthKey(new Date(y, m - 2, 1));
+}
+
 function renderMoney() {
   const entries = monthEntries();
   const moneyIn = entries.filter((e) => e.isIncome).reduce((s, e) => s + e.amount, 0);
   const moneyOut = entries.filter((e) => !e.isIncome).reduce((s, e) => s + e.amount, 0);
-  const byCat = {};
-  for (const e of entries.filter((e) => !e.isIncome)) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
+  const byCat = monthTotals(state.month);
+  const lastMonth = monthTotals(prevMonthKey(state.month));
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   const max = cats[0]?.[1] || 1;
-  const visible = state.catFilter ? entries.filter((e) => e.category === state.catFilter) : entries;
+  let visible = state.catFilter ? entries.filter((e) => e.category === state.catFilter) : entries;
+  if (state.calDay) visible = visible.filter((e) => e.date === state.calDay);
   const days = {};
   for (const e of visible) (days[e.date] ||= []).push(e);
   const dayKeys = Object.keys(days).sort().reverse();
   const isCurrentMonth = state.month >= monthKey(new Date());
+  const spentByDay = {};
+  for (const e of entries) if (!e.isIncome) spentByDay[e.date] = (spentByDay[e.date] || 0) + e.amount;
+  const budget = Number(localStorage.getItem('budget') || 0);
+  const used = budget ? moneyOut / budget : 0;
+  const [yy, mm] = state.month.split('-').map(Number);
+  const daysInMonth = new Date(yy, mm, 0).getDate();
+  const daysLeft = isCurrentMonth ? daysInMonth - new Date().getDate() + 1 : 0;
 
   return `
   <div class="header">
@@ -214,20 +344,43 @@ function renderMoney() {
     <button class="plain" data-action="month" data-by="1" ${isCurrentMonth ? 'disabled' : ''}>Next ›</button>
   </div>
   <div class="stats">
-    <div class="card stat"><div class="label">Money in</div><div class="value in">${idr(moneyIn)}</div></div>
-    <div class="card stat"><div class="label">Money out</div><div class="value">${idr(moneyOut)}</div></div>
-    <div class="card stat"><div class="label">Left over</div><div class="value" style="color:${moneyIn >= moneyOut ? 'var(--green)' : 'var(--orange)'}">${signedIdr(moneyIn - moneyOut)}</div></div>
+    <div class="card stat"><div class="label">Money in</div><div class="value in" data-count="${moneyIn}">${idr(moneyIn)}</div></div>
+    <div class="card stat"><div class="label">Money out</div><div class="value" data-count="${moneyOut}">${idr(moneyOut)}</div></div>
+    <div class="card stat"><div class="label">Left over</div><div class="value" style="color:${moneyIn >= moneyOut ? 'var(--green)' : 'var(--orange)'}" data-count="${moneyIn - moneyOut}" data-sign="1">${signedIdr(moneyIn - moneyOut)}</div></div>
   </div>
+  ${budget ? `
+    <h2>Monthly budget</h2>
+    <div class="card row wrap" style="gap:20px">
+      ${ring(used, { color: used > 1 ? 'var(--red)' : used > 0.85 ? 'var(--serious)' : 'var(--accent)', label: Math.round(used * 100) + '%', sub: 'of budget' })}
+      <div class="grow">
+        <div><strong>${idr(moneyOut)}</strong> <span class="muted">of ${idr(budget)}</span></div>
+        <div class="small" style="margin-top:4px">${used > 1 ? `⚠️ Over budget by ${idr(moneyOut - budget)}`
+          : used > 0.85 ? `⚠️ Almost there: ${idr(budget - moneyOut)} left`
+          : `✅ ${idr(budget - moneyOut)} left`}${daysLeft && used <= 1 ? `, about <b>${idr((budget - moneyOut) / daysLeft)}</b> a day for the next ${daysLeft} days` : ''}</div>
+      </div>
+    </div>` : ''}
+  ${entries.length ? `
+    <h2>Spending by day</h2>
+    <div class="card">
+      ${spendCalendar(state.month, spentByDay, { selected: state.calDay, fmt: idr })}
+      <div class="small" style="margin-top:6px">${state.calDay
+        ? `${dayLabel(state.calDay)}: <b>${idr(spentByDay[state.calDay] || 0)}</b> spent. <a href="#" data-action="cal-day" data-day="">Show the whole month</a>`
+        : '<span class="muted">Tap a day to see what you spent.</span>'}</div>
+    </div>` : ''}
   ${cats.length ? `
     <h2>Where your money went</h2>
     <div class="card bars">
-      ${cats.map(([c, v]) => `
+      ${cats.map(([c, v]) => {
+        const before = lastMonth[c] || 0;
+        const delta = before ? ((v - before) / before) * 100 : null;
+        return `
         <div class="bar-row ${state.catFilter === c ? 'on' : ''}" data-action="cat-filter" data-cat="${esc(c)}">
           <div class="name">${iconFor(c)} ${esc(c)}</div>
           <div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div>
-          <div class="val">${short(v)} · ${Math.round((v / moneyOut) * 100)}%</div>
-        </div>`).join('')}
-      <div class="small muted" style="margin-top:6px">${state.catFilter ? `Showing only ${esc(state.catFilter)}. <a href="#" data-action="cat-filter" data-cat="">Show all</a>` : 'Tap a category to see only those transactions.'}</div>
+          <div class="val">${short(v)}${delta == null ? '' : `<span class="vs ${delta > 0 ? 'delta-bad' : 'delta-good'}">${delta > 0 ? '▲' : '▼'}${Math.abs(Math.round(delta))}%</span>`}</div>
+        </div>`;
+      }).join('')}
+      <div class="small muted" style="margin-top:6px">${state.catFilter ? `Showing only ${esc(state.catFilter)}. <a href="#" data-action="cat-filter" data-cat="">Show all</a>` : 'Tap a category to see only those transactions. ▲▼ compares with last month.'}</div>
     </div>` : ''}
   ${!entries.length ? `
     <div class="card empty" style="margin-top:20px">
@@ -448,6 +601,41 @@ async function saveEntry() {
 
 // ---------- Diary ----------
 
+function moodByDay() {
+  const out = {};
+  for (const e of [...state.diary].sort((a, b) => a.createdAt - b.createdAt)) out[e.date] = e.mood;
+  return out;
+}
+function streak() {
+  const days = new Set(state.diary.map((e) => e.date));
+  const d = new Date();
+  if (!days.has(ymd(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(ymd(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function streakNote() {
+  const n = streak();
+  const wroteToday = state.diary.some((e) => e.date === today());
+  if (!n) return 'Write today to start a streak.';
+  if (!wroteToday) return 'Write today to keep it going!';
+  const next = [3, 7, 14, 30, 50, 100, 365].find((m) => m > n);
+  return next ? `${next - n} more day${next - n === 1 ? '' : 's'} to reach ${next}.` : 'Incredible consistency.';
+}
+function commonMood(year) {
+  const counts = [0, 0, 0, 0, 0];
+  for (const e of state.diary) if (e.date.startsWith(String(year))) counts[e.mood - 1]++;
+  const best = counts.indexOf(Math.max(...counts));
+  return counts[best] ? `${MOODS[best][0]} ${MOODS[best][1]}` : '–';
+}
+function pixelInfo() {
+  if (!state.pixelDay) return '<span class="muted">Each square is a day, coloured by your mood. Tap one to see it.</span>';
+  const e = state.diary.filter((x) => x.date === state.pixelDay).pop();
+  if (!e) return '';
+  const preview = (e.text.trim() || e.prompt || '').slice(0, 120);
+  return `<b>${dayLabel(e.date)}</b> ${MOODS[e.mood - 1][0]} ${esc(preview)}${preview ? '…' : ''} <a href="#" data-action="open-diary" data-id="${e.id}">Open</a>`;
+}
+
 function renderDiary() {
   const sorted = [...state.diary].sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
   const now = new Date();
@@ -463,12 +651,24 @@ function renderDiary() {
     <button class="primary" data-action="new-diary">✏️ Write today</button>
   </div>
   ${state.diary.length ? `
-    <h2>Mood, last 30 days</h2>
-    <div class="card">${recent.length >= 2
-      ? lineChart(recent.map((e) => ({ x: fromYmd(e.date).getTime(), y: e.mood })), {
-          height: 140, yMin: 1, yMax: 5, yTicks: [1, 3, 5], yLabels: (v) => MOODS[v - 1]?.[0] || '',
-          xLabel: (x) => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) })
-      : '<p class="small muted" style="margin:0">Write a few entries to see your mood over time.</p>'}</div>` : ''}
+    <div class="grid2" style="margin-top:4px">
+      <div class="tile"><div class="small muted">Writing streak</div>
+        <div class="streak">${streak() ? '<span class="flame">🔥</span> ' : ''}${streak()} <span class="small muted" style="font-weight:400">day${streak() === 1 ? '' : 's'}</span></div>
+        <div class="small muted">${streakNote()}</div></div>
+      <div class="tile"><div class="small muted">Entries this year</div>
+        <div class="big">${state.diary.filter((e) => e.date.startsWith(String(state.pixelYear))).length}</div>
+        <div class="small muted">Most common mood: ${commonMood(state.pixelYear)}</div></div>
+    </div>
+    <div class="row" style="margin:28px 4px 8px">
+      <h2 style="margin:0" class="grow">Year in pixels</h2>
+      <button class="plain" data-action="pixel-year" data-by="-1">‹</button><strong>${state.pixelYear}</strong>
+      <button class="plain" data-action="pixel-year" data-by="1" ${state.pixelYear >= now.getFullYear() ? 'disabled' : ''}>›</button>
+    </div>
+    <div class="card">
+      ${yearPixels(state.pixelYear, moodByDay(), { selected: state.pixelDay })}
+      <div class="legend">${MOODS.map(([f, n], i) => `<span><i style="background:${MOOD_COLORS[i]}"></i>${f} ${n}</span>`).join('')}</div>
+      <div class="small" style="margin-top:8px">${pixelInfo()}</div>
+    </div>` : ''}
   ${memory ? `<h2>On this day</h2><div class="list">${diaryRow(memory, true)}</div>` : ''}
   <h2>Entries</h2>
   <input type="search" placeholder="Search your diary" value="${esc(state.diarySearch)}" data-change="diary-search" style="margin-bottom:8px">
@@ -519,6 +719,7 @@ function openDiary(entry, isNew = false) {
         await db.remove('diary', entry.id);
       } else {
         await persist();
+        celebrate();
       }
       render();
     },
@@ -552,6 +753,19 @@ function latest(platform, upTo = '9999') {
   return sortedSnaps().filter((s) => s.platform === platform && s.date <= upTo).pop();
 }
 
+/** Platforms keep the same colour slot forever (by name), so colours never shuffle. */
+function allocation(plats) {
+  const parts = [];
+  let other = 0;
+  plats.forEach((p, i) => {
+    const v = latest(p)?.value || 0;
+    if (i < SERIES.length) parts.push({ label: p, value: v, color: SERIES[i] });
+    else other += v;
+  });
+  if (other) parts.push({ label: 'Other', value: other, color: 'var(--other)' });
+  return parts;
+}
+
 function renderInvest() {
   const snaps = sortedSnaps();
   const plats = platforms();
@@ -567,11 +781,20 @@ function renderInvest() {
   </div>
   <div class="card">
     <div class="small muted">Total investments</div>
-    <div style="font-size:34px;font-weight:700" class="amount">${idr(total)}</div>
+    <div style="font-size:34px;font-weight:700" class="amount" data-count="${total}">${idr(total)}</div>
     ${last ? `<div class="small muted">Last updated ${dayLabel(last.date)}</div>` : '<div class="small muted">Tap Update values to enter what each account is worth today.</div>'}
   </div>
   ${history.length >= 2 ? `<h2>Over time</h2><div class="card">${lineChart(history, {
     height: 200, xLabel: (x) => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) })}</div>` : ''}
+  ${total ? `
+    <h2>How it's split</h2>
+    <div class="card donut-wrap">
+      ${donut(allocation(plats), { center: state.invSel ? short(latest(state.invSel)?.value || 0) : short(total), sub: state.invSel || 'total', selected: state.invSel })}
+      <div class="donut-legend">
+        ${allocation(plats).filter((p) => p.value > 0).map((p) => `<div class="lg ${state.invSel === p.label ? 'on' : ''}" data-action="donut-part" data-label="${esc(p.label)}">
+          <i style="background:${p.color}"></i>${esc(p.label)}<span class="v">${Math.round((p.value / total) * 100)}%</span></div>`).join('')}
+      </div>
+    </div>` : ''}
   <h2>Accounts</h2>
   <div class="list">
     ${plats.map((p) => {
@@ -657,6 +880,13 @@ function renderSettings() {
   return `
   <h1>Settings</h1>
   ${standalone ? '' : `<div class="banner">📲 <b>Add Reflect to your Home Screen:</b> tap the Share button in Safari, then <b>Add to Home Screen</b>. Then always open Reflect from its icon, because data you enter in the Home Screen app is kept separately from Safari.</div>`}
+  <h2>Personal</h2>
+  <div class="list">
+    <div class="item"><div class="grow">Your name<div class="small muted">Used for the greeting on Today.</div></div>
+      <input style="max-width:200px" data-setting="name" value="${esc(localStorage.getItem('name') || '')}" placeholder="Optional"></div>
+    <div class="item"><div class="grow">Monthly spending budget<div class="small muted">Shows a budget ring on Money and Today. Leave empty for none.</div></div>
+      <span class="muted">Rp</span><input style="max-width:180px;text-align:right" inputmode="numeric" data-setting="budget" value="${Number(localStorage.getItem('budget') || 0) ? num(localStorage.getItem('budget')) : ''}" placeholder="none"></div>
+  </div>
   <h2>Privacy</h2>
   <div class="list">
     <div class="item"><div class="grow">PIN lock<div class="small muted">Asks for a PIN each time you open Reflect.</div></div>
@@ -786,11 +1016,59 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Events ----------
 
 const actions = {
+  'go-tab': (el) => {
+    state.tab = el.dataset.tab;
+    render();
+    window.scrollTo(0, 0);
+  },
+  checkin: async (el) => {
+    const mood = Number(el.dataset.mood);
+    let entry = state.diary.filter((e) => e.date === today()).pop();
+    if (entry) entry.mood = mood;
+    else {
+      entry = { id: db.newId(), date: today(), mood, prompt: promptOfDay(), text: '', tags: [], createdAt: Date.now() };
+      state.diary.push(entry);
+    }
+    await db.put('diary', { ...entry, updatedAt: Date.now() });
+    render();
+    $(`[data-action="checkin"][data-mood="${mood}"] span`)?.classList.add('pop');
+    celebrate();
+  },
+  'answer-prompt': async () => {
+    let entry = state.diary.filter((e) => e.date === today()).pop();
+    if (!entry) {
+      entry = { id: db.newId(), date: today(), mood: 3, prompt: promptOfDay(), text: '', tags: [], createdAt: Date.now() };
+      state.diary.push(entry);
+      openDiary(entry, true);
+    } else {
+      if (!entry.text.trim()) entry.prompt = promptOfDay();
+      openDiary(entry);
+    }
+  },
+  'cal-day': (el) => {
+    const d = el.dataset.day;
+    state.calDay = !d || state.calDay === d ? null : d;
+    render();
+  },
+  'pixel-year': (el) => {
+    state.pixelYear += Number(el.dataset.by);
+    state.pixelDay = null;
+    render();
+  },
+  pixel: (el) => {
+    state.pixelDay = state.pixelDay === el.dataset.day ? null : el.dataset.day;
+    render();
+  },
+  'donut-part': (el) => {
+    state.invSel = state.invSel === el.dataset.label ? null : el.dataset.label;
+    render();
+  },
   'close-sheet': () => closeSheet(),
   month: (el) => {
     const [y, m] = state.month.split('-').map(Number);
     state.month = monthKey(new Date(y, m - 1 + Number(el.dataset.by), 1));
     state.catFilter = null;
+    state.calDay = null;
     render();
   },
   'cat-filter': (el) => {
@@ -833,6 +1111,8 @@ const actions = {
   'save-review': () => saveReview(),
 
   'new-diary': () => {
+    const existing = state.diary.filter((e) => e.date === today()).pop();
+    if (existing) return openDiary(existing);
     const entry = { id: db.newId(), date: today(), mood: 3, prompt: randomPrompt(), text: '', tags: [], createdAt: Date.now() };
     state.diary.push(entry);
     openDiary(entry, true);
@@ -922,7 +1202,6 @@ document.addEventListener('click', (ev) => {
     state.tab = tab.dataset.tab;
     render();
     window.scrollTo(0, 0);
-    if (state.tab === 'settings') fillStorageInfo();
     return;
   }
   const el = ev.target.closest('[data-action]');
@@ -1005,6 +1284,13 @@ document.addEventListener('input', (ev) => {
   } else if (el.dataset.diary === 'text') {
     sheet.entry.text = el.value;
     sheet.scheduleSave();
+  } else if (el.dataset.setting === 'name') {
+    localStorage.setItem('name', el.value.trim());
+  } else if (el.dataset.setting === 'budget') {
+    const v = digits(el.value);
+    if (v) localStorage.setItem('budget', String(v));
+    else localStorage.removeItem('budget');
+    el.value = v ? num(v) : '';
   } else if (el.dataset.value !== undefined) {
     const v = el.value.trim();
     sheet.form.values[el.dataset.value] = v === '' ? '' : digits(v);
@@ -1024,7 +1310,6 @@ async function start() {
   }
   for (const e of state.diary) e.tags ||= [];
   render();
-  if (state.tab === 'settings') fillStorageInfo();
   showLock();
   db.requestPersistence();
   if ('serviceWorker' in navigator) {

@@ -1,8 +1,8 @@
 // Makes Reflect work offline. Your data is never sent anywhere: this only caches the app's own files.
-const VERSION = 'reflect-v1';
+const VERSION = 'reflect-v2';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/db.js', 'js/parser.js', 'js/categorizer.js', 'js/ocr.js',
+  'js/app.js', 'js/db.js', 'js/parser.js', 'js/categorizer.js', 'js/ocr.js', 'js/visuals.js',
   'icons/icon-180.png', 'icons/icon-192.png',
   'vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js',
 ];
