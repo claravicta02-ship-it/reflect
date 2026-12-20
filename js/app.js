@@ -3,9 +3,10 @@ import { parse, detectBank, normalize } from './parser.js';
 import { categoriesFor, suggestCategory, learningKey, iconFor } from './categorizer.js';
 import { readLines } from './ocr.js';
 import { initPages, pageActions, pageInput, pageChange, renderGoals, renderGlow, renderMindset, prepareGlow, prepareMindset, todayResolutionsCard, todayReviewCard, habitSummary, openReview as openMonthReview, renderReviews, reviewInput, GOAL_YEAR } from './pages.js';
+import { initTravel, renderTravel, todayTravelCard, travelActions, travelInput, travelChange } from './travel.js';
 import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.2';
+const VERSION = '1.3';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
@@ -40,6 +41,8 @@ const state = {
   checks: [],
   notes: [],
   goalArea: null,
+  tripId: null,
+  tripSection: 'plan',
   hardLevel: 1,
   tab: localStorage.getItem('tab') || 'today',
   month: monthKey(new Date()),
@@ -164,7 +167,7 @@ function render() {
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === tabKey);
   document.body.dataset.page = state.tab;
   const view = $('#view');
-  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, goals: renderGoals, glow: renderGlow, mindset: renderMindset, more: renderMore, invest: renderInvest, settings: renderSettings }[state.tab]();
+  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, goals: renderGoals, travel: renderTravel, glow: renderGlow, mindset: renderMindset, more: renderMore, invest: renderInvest, settings: renderSettings }[state.tab]();
   countUp(view, (v, sign) => (sign ? signedIdr(v) : idr(v)));
   if (state.tab === 'settings') fillStorageInfo();
 }
@@ -255,6 +258,7 @@ function renderToday() {
     ${todayEntry ? `<div style="margin-top:12px"><button data-action="open-diary" data-id="${todayEntry.id}" style="background:rgba(255,255,255,.95);color:var(--accent)">${todayEntry.text.trim() ? 'Continue writing →' : 'Add a few words →'}</button></div>` : ''}
   </div>
 
+  ${todayTravelCard() ? `<div style="margin-top:12px">${todayTravelCard()}</div>` : ''}
   <div style="margin-top:12px">${todayResolutionsCard()}</div>
   ${todayReviewCard() ? `<div style="margin-top:12px">${todayReviewCard()}</div>` : ''}
 
@@ -1054,6 +1058,7 @@ document.addEventListener('visibilitychange', () => {
 
 const actions = {
   ...pageActions,
+  ...travelActions,
   'open-review': (el) => openMonthReview(el.dataset.month),
   'go-tab': (el) => {
     state.tab = el.dataset.tab;
@@ -1236,6 +1241,7 @@ const actions = {
 };
 
 document.addEventListener('click', (ev) => {
+  if (ev.target.closest('a[data-stop]')) return; // map links open normally
   const tab = ev.target.closest('#tabs button');
   if (tab) {
     state.tab = tab.dataset.tab;
@@ -1261,7 +1267,7 @@ document.addEventListener('keydown', (ev) => {
 
 document.addEventListener('change', (ev) => {
   const el = ev.target;
-  if (pageChange(el)) return;
+  if (travelChange(el) || pageChange(el)) return;
   if (el.dataset.change === 'import-files') {
     const files = [...el.files];
     el.value = '';
@@ -1299,7 +1305,8 @@ document.addEventListener('change', (ev) => {
 document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.dataset.goalStep || el.dataset.g === 'type' || el.dataset.g === 'area') return; // handled on change
-  if (reviewInput(el) || pageInput(el)) return;
+  if (el.type === 'checkbox' && el.dataset.ex) return; // handled on change
+  if (travelInput(el) || reviewInput(el) || pageInput(el)) return;
   if (el.dataset.change === 'diary-search') {
     state.diarySearch = el.value;
     $('#diary-list').innerHTML = diaryList();
@@ -1361,6 +1368,17 @@ async function start() {
   }
 }
 
+async function addMoney(fields) {
+  const item = { id: db.newId(), createdAt: Date.now(), note: '', ...fields };
+  await db.put('money', item);
+  state.money.push(item);
+  return item;
+}
+initTravel({
+  state, db, esc, idr, num, short, digits, today, ymd, fromYmd, dayLabel, toast,
+  openSheet, closeSheet, renderSheet, sheetHead, render, confetti, ring, addMoney,
+  sheet: () => sheet,
+});
 initPages({
   state, db, esc, idr, signedIdr, num, short, digits, today, ymd, fromYmd, dayLabel, monthLabel, toast,
   openSheet, closeSheet, renderSheet, sheetHead, render, confetti, ring, MOODS, MOOD_COLORS, iconFor,
