@@ -1,5 +1,5 @@
 // Makes Reflect work offline. Your data is never sent anywhere: this only caches the app's own files.
-const VERSION = 'reflect-v5';
+const VERSION = 'reflect-v6';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/parser.js', 'js/categorizer.js', 'js/ocr.js', 'js/visuals.js', 'js/pages.js', 'js/travel.js',
@@ -8,7 +8,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -39,7 +39,7 @@ self.addEventListener('fetch', (event) => {
 
   // The app itself: try the network so updates arrive, fall back to the cache when offline.
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

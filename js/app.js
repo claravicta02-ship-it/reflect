@@ -6,7 +6,7 @@ import { initPages, pageActions, pageInput, pageChange, renderGoals, renderGlow,
 import { initTravel, renderTravel, todayTravelCard, travelActions, travelInput, travelChange } from './travel.js';
 import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.3';
+const VERSION = '1.4';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
@@ -1364,7 +1364,11 @@ async function start() {
   showLock();
   db.requestPersistence();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Offline mode unavailable', e));
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch((e) => console.warn('Offline mode unavailable', e));
+    // When a new version arrives, reload once so the new screens show straight away.
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
   }
 }
 
