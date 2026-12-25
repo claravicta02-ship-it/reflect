@@ -6,7 +6,14 @@ export function initTravel(ctx) {
   C = ctx;
 }
 
-const CURRENCIES = ['IDR', 'USD', 'SGD', 'MYR', 'THB', 'JPY', 'KRW', 'CNY', 'HKD', 'TWD', 'VND', 'AUD', 'EUR', 'GBP'];
+const CURRENCIES = ['IDR', 'JPY', 'USD', 'SGD', 'MYR', 'THB', 'KRW', 'CNY', 'HKD', 'TWD', 'VND', 'PHP', 'AUD', 'NZD', 'EUR', 'GBP', 'CHF', 'AED', 'SAR', 'TRY', 'INR'];
+const CUR_NAMES = { IDR: 'Rp Rupiah', JPY: '¥ Yen', USD: '$ US dollar', SGD: 'S$ Singapore dollar', MYR: 'RM Ringgit', THB: '฿ Baht', KRW: '₩ Won', CNY: '¥ Yuan', HKD: 'HK$ HK dollar', TWD: 'NT$ Taiwan dollar', VND: '₫ Dong', PHP: '₱ Peso', AUD: 'A$ Aussie dollar', NZD: 'NZ$ NZ dollar', EUR: '€ Euro', GBP: '£ Pound', CHF: 'Swiss franc', AED: 'Dirham', SAR: 'Riyal', TRY: 'Lira', INR: '₹ Rupee' };
+const curOptions = (sel) => CURRENCIES.map((c) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${c} · ${CUR_NAMES[c]}</option>`).join('');
+function rateFor(t, c) {
+  if (c === 'IDR') return 1;
+  if (c === t.currency && t.rate) return t.rate;
+  return (t.rates || {})[c] || null;
+}
 const TRIP_EMOJIS = ['✈️', '🏝️', '🗼', '🏔️', '🌸', '🏯', '🗽', '🎡', '🏖️', '🚗'];
 const COVERS = [
   'linear-gradient(135deg,#257de0,#00b894)', 'linear-gradient(135deg,#f47230,#ee7fac)',
@@ -59,9 +66,8 @@ function status(t) {
 
 /** Rupiah value of an expense, or null if the trip has no exchange rate yet. */
 function toIdr(t, e) {
-  if (e.currency === 'IDR') return e.amount;
-  if (e.currency === t.currency && t.rate) return e.amount * t.rate;
-  return null;
+  const r = rateFor(t, e.currency);
+  return r ? e.amount * r : null;
 }
 function spent(t) {
   return (t.expenses || []).reduce((s, e) => s + (toIdr(t, e) || 0), 0);
@@ -200,9 +206,9 @@ function moneySection(t) {
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   const max = cats[0]?.[1] || 1;
   const nights = Math.max(1, daysOf(t).length);
-  const missingRate = t.currency !== 'IDR' && !t.rate && exps.some((e) => e.currency !== 'IDR');
+  const missingRate = exps.some((e) => toIdr(t, e) == null);
   return `
-  ${missingRate ? `<div class="banner">Add an exchange rate for ${t.currency} (tap <b>Edit trip</b>) so expenses in ${t.currency} are counted in rupiah.</div>` : ''}
+  ${missingRate ? `<div class="banner">Some expenses have no exchange rate yet. Tap one and add its rate so it's counted in rupiah.</div>` : ''}
   <div class="grid2">
     <div class="tile"><div class="small muted">Spent so far</div>
       ${t.budget ? `<div class="row">${C.ring(s / t.budget, { size: 92, thickness: 10, color: s > t.budget ? 'var(--red)' : 'var(--accent)', label: Math.round((s / t.budget) * 100) + '%', sub: 'budget' })}
@@ -210,7 +216,7 @@ function moneySection(t) {
         : `<div class="big">${C.idr(s)}</div><div class="small muted">Set a budget in Edit trip to track it.</div>`}
     </div>
     <div class="tile"><div class="small muted">Per day</div><div class="big">${C.idr(s / nights)}</div>
-      ${t.currency !== 'IDR' && t.rate ? `<div class="small muted">1 ${t.currency} = Rp ${Number(t.rate).toLocaleString("id-ID", { maximumFractionDigits: 2 })}</div>` : ''}</div>
+      ${[...new Set([t.currency, ...Object.keys(t.rates || {})])].filter((c) => c && c !== 'IDR' && rateFor(t, c)).map((c) => `<div class="small muted">1 ${c} = Rp ${Number(rateFor(t, c)).toLocaleString('id-ID', { maximumFractionDigits: 2 })}</div>`).join('')}</div>
   </div>
   ${cats.length ? `<h2>By category</h2><div class="card bars">${cats.map(([c, v]) => `<div class="bar-row"><div class="name">${catEmoji(c)} ${C.esc(c)}</div>
     <div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div><div class="val">${C.short(v)}</div></div>`).join('')}</div>` : ''}
@@ -264,7 +270,7 @@ function openTripEditor(t) {
         <div class="row"><label class="field grow"><span>From</span><input type="date" data-t="start" value="${form.start}"></label>
           <label class="field grow"><span>To</span><input type="date" data-t="end" value="${form.end}"></label></div>
         <label class="field"><span>Budget (Rp)</span><input data-t="budget" inputmode="numeric" value="${form.budget ? C.num(form.budget) : ''}" placeholder="optional"></label>
-        <div class="row"><label class="field" style="max-width:140px"><span>Local currency</span><select data-t="currency">${CURRENCIES.map((c) => `<option ${c === form.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <div class="row"><label class="field" style="max-width:140px"><span>Local currency</span><select data-t="currency">${curOptions(form.currency)}</select></label>
           ${form.currency !== 'IDR' ? `<label class="field grow"><span>1 ${form.currency} = Rp</span><input data-t="rate" inputmode="decimal" value="${form.rate || ''}" placeholder="today's rate, e.g. from your bank app"></label>` : ''}</div>
         <div class="row" style="gap:8px;margin-bottom:12px">${COVERS.map((c) => `<button data-action="trip-cover" data-c="${c}" style="width:44px;height:44px;border-radius:50%;background:${c};${form.cover === c ? 'outline:3px solid var(--text);outline-offset:2px' : ''}" aria-label="Colour"></button>`).join('')}</div>
         ${t ? '<button class="danger" data-action="trip-delete">Delete trip</button>' : ''}
@@ -299,8 +305,9 @@ function openExpense(t, e) {
       <div class="sheet-body">
         <div class="chips wrap" style="margin-bottom:10px">${EXP_CATS.map(([c, em]) => `<button class="chip ${form.category === c ? 'on' : ''}" data-action="exp-cat" data-c="${c}">${em} ${c}</button>`).join('')}</div>
         <label class="field"><span>What</span><input data-ex="title" value="${C.esc(form.title)}" placeholder="e.g. Ramen at Ichiran"></label>
-        <div class="row"><label class="field" style="max-width:120px"><span>Currency</span><select data-ex="currency">${[...new Set(['IDR', t.currency || 'IDR'])].map((c) => `<option ${c === form.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <div class="row"><label class="field" style="max-width:190px"><span>Currency</span><select data-ex="currency">${curOptions(form.currency)}</select></label>
           <label class="field grow"><span>Amount</span><input data-ex="amount" inputmode="decimal" value="${form.amount || ''}"></label></div>
+        ${form.currency !== 'IDR' ? `<label class="field"><span>1 ${form.currency} = Rp</span><input data-ex="rate" inputmode="decimal" value="${form.rate ?? rateFor(t, form.currency) ?? ''}" placeholder="rate from your bank app, e.g. 104.5"></label>` : ''}
         <label class="field"><span>Date</span><input type="date" data-ex="date" value="${form.date}"></label>
         ${e?.inMoney ? '<div class="small muted">Also saved in Money.</div>' : `<label class="row" style="gap:10px;margin:6px 0 14px"><input type="checkbox" data-ex="addToMoney" ${form.addToMoney ? 'checked' : ''}>
           <span>Also add to my Money tab as <b>Travel</b><br><span class="small muted">Skip this if you'll import the same payment from a bank screenshot.</span></span></label>`}
@@ -390,7 +397,11 @@ export const travelActions = {
     const amount = Number(String(f.amount).replace(/[^\d.,]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')) || 0;
     if (!f.title.trim() || !amount) return C.toast('Add what it was and how much');
     const e = { ...(sh.exp || { id: uid(), createdAt: Date.now() }), title: f.title.trim(), amount, currency: f.currency, category: f.category, date: f.date };
-    delete e.addToMoney;
+    delete e.addToMoney; delete e.rate;
+    if (e.currency !== 'IDR' && f.rate != null && String(f.rate).trim() !== '') {
+      const r = Number(String(f.rate).replace(',', '.')) || 0;
+      if (r) { if (e.currency === t.currency) t.rate = r; else t.rates = { ...(t.rates || {}), [e.currency]: r }; }
+    }
     if (!sh.exp && f.addToMoney) {
       const idr = toIdr(t, e);
       if (idr == null) return C.toast(`Add a ${t.currency} rate in Edit trip first`);
@@ -477,6 +488,7 @@ export function travelChange(el) {
     return true;
   }
   const sh = C.sheet();
+  if (sh?.form && el.dataset.ex === 'currency') { sh.form.currency = el.value; delete sh.form.rate; C.renderSheet(); return true; }
   if (sh?.form && el.dataset.t === 'currency') { sh.form.currency = el.value; C.renderSheet(); return true; }
   if (sh?.form && (el.dataset.t || el.dataset.pl || el.dataset.ex)) {
     const key = el.dataset.t || el.dataset.pl || el.dataset.ex;
