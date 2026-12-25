@@ -378,3 +378,7 @@ input[type=range] { accent-color: var(--accent); }
 .trip-hero-actions { position: absolute; top: 0; right: 0; display: flex; gap: 6px; align-items: center; }
 .trip-hero-actions .chip { margin-top: 0 !important; }
 .trip-hero h1 { overflow-wrap: anywhere; }
+.exp-filter { flex-wrap: nowrap; overflow-x: auto; }
+.exp-filter .chip { white-space: nowrap; }
+.bar-row.tap { cursor: pointer; }
+.bar-row.dim { opacity: .35; }

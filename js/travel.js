@@ -199,28 +199,36 @@ function planSection(t) {
 }
 
 function moneySection(t) {
-  const exps = (t.expenses || []).slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-  const s = spent(t);
+  const all = (t.expenses || []).slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  const total = spent(t);
   const byCat = {};
-  for (const e of exps) byCat[e.category] = (byCat[e.category] || 0) + (toIdr(t, e) || 0);
+  for (const e of all) byCat[e.category] = (byCat[e.category] || 0) + (toIdr(t, e) || 0);
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   const max = cats[0]?.[1] || 1;
+  let filter = C.state.expFilter?.[t.id] || '';
+  if (filter && !byCat[filter] && !all.some((e) => e.category === filter)) filter = '';
+  const exps = filter ? all.filter((e) => e.category === filter) : all;
+  const s = filter ? exps.reduce((a, e) => a + (toIdr(t, e) || 0), 0) : total;
   const nights = Math.max(1, daysOf(t).length);
-  const missingRate = exps.some((e) => toIdr(t, e) == null);
-  return `
-  ${missingRate ? `<div class="banner">Some expenses have no exchange rate yet. Tap one and add its rate so it's counted in rupiah.</div>` : ''}
-  <div class="grid2">
-    <div class="tile"><div class="small muted">Spent so far</div>
+  const missingRate = all.some((e) => toIdr(t, e) == null);
+  const spentTile = filter
+    ? `<div class="small muted">Spent on ${catEmoji(filter)} ${C.esc(filter)}</div><div class="big">${C.idr(s)}</div>
+       <div class="small muted">${total ? Math.round((s / total) * 100) : 0}% of ${C.idr(total)} total · ${exps.length} expense${exps.length === 1 ? '' : 's'}</div>`
+    : `<div class="small muted">Spent so far</div>
       ${t.budget ? `<div class="row">${C.ring(s / t.budget, { size: 92, thickness: 10, color: s > t.budget ? 'var(--red)' : 'var(--accent)', label: Math.round((s / t.budget) * 100) + '%', sub: 'budget' })}
         <div><div class="big">${C.idr(s)}</div><div class="small ${s > t.budget ? 'delta-bad' : 'muted'}">${s > t.budget ? `Over by ${C.idr(s - t.budget)}` : `${C.idr(t.budget - s)} left`}</div></div></div>`
-        : `<div class="big">${C.idr(s)}</div><div class="small muted">Set a budget in Edit trip to track it.</div>`}
-    </div>
-    <div class="tile"><div class="small muted">Per day</div><div class="big">${C.idr(s / nights)}</div>
+        : `<div class="big">${C.idr(s)}</div><div class="small muted">Set a budget in Edit trip to track it.</div>`}`;
+  return `
+  ${missingRate ? `<div class="banner">Some expenses have no exchange rate yet. Tap one and add its rate so it's counted in rupiah.</div>` : ''}
+  ${cats.length > 1 ? `<div class="chips exp-filter" style="margin-bottom:12px"><button class="chip ${filter ? '' : 'on'}" data-action="exp-filter" data-c="">All</button>${cats.map(([c]) => `<button class="chip ${filter === c ? 'on' : ''}" data-action="exp-filter" data-c="${C.esc(c)}">${catEmoji(c)} ${C.esc(c)}</button>`).join('')}</div>` : ''}
+  <div class="grid2">
+    <div class="tile">${spentTile}</div>
+    <div class="tile"><div class="small muted">Per day${filter ? ` on ${C.esc(filter)}` : ''}</div><div class="big">${C.idr(s / nights)}</div>
       ${[...new Set([t.currency, ...Object.keys(t.rates || {})])].filter((c) => c && c !== 'IDR' && rateFor(t, c)).map((c) => `<div class="small muted">1 ${c} = Rp ${Number(rateFor(t, c)).toLocaleString('id-ID', { maximumFractionDigits: 2 })}</div>`).join('')}</div>
   </div>
-  ${cats.length ? `<h2>By category</h2><div class="card bars">${cats.map(([c, v]) => `<div class="bar-row"><div class="name">${catEmoji(c)} ${C.esc(c)}</div>
+  ${cats.length ? `<h2>By category</h2><div class="card bars">${cats.map(([c, v]) => `<div class="bar-row tap ${filter && filter !== c ? 'dim' : ''}" data-action="exp-filter" data-c="${filter === c ? '' : C.esc(c)}"><div class="name">${catEmoji(c)} ${C.esc(c)}</div>
     <div class="track"><div class="fill" style="width:${Math.max(2, (v / max) * 100)}%"></div></div><div class="val">${C.short(v)}</div></div>`).join('')}</div>` : ''}
-  <div class="row" style="margin:24px 4px 8px"><h2 style="margin:0" class="grow">Expenses</h2><button class="primary" data-action="exp-add">＋ Add expense</button></div>
+  <div class="row" style="margin:24px 4px 8px"><h2 style="margin:0" class="grow">${filter ? `${C.esc(filter)} expenses` : 'Expenses'}</h2><button class="primary" data-action="exp-add">＋ Add expense</button></div>
   <div class="list">${exps.length ? exps.map((e) => {
     const r = toIdr(t, e);
     return `<div class="item tap" data-action="exp-edit" data-id="${e.id}"><div class="icon">${catEmoji(e.category)}</div>
@@ -388,6 +396,7 @@ export const travelActions = {
   },
 
   'exp-add': () => openExpense(current(), null),
+  'exp-filter': (el) => { C.state.expFilter = { ...(C.state.expFilter || {}), [current().id]: el.dataset.c || '' }; C.render(); },
   'exp-edit': (el) => openExpense(current(), current().expenses.find((x) => x.id === el.dataset.id)),
   'exp-cat': (el) => { C.sheet().form.category = el.dataset.c; C.renderSheet(); },
   'exp-save': async () => {

@@ -1,5 +1,5 @@
 // Makes Reflect work offline. Your data is never sent anywhere: this only caches the app's own files.
-const VERSION = 'reflect-v6';
+const VERSION = 'reflect-v7';
 const SHELL = [
   './', 'index.html', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/parser.js', 'js/categorizer.js', 'js/ocr.js', 'js/visuals.js', 'js/pages.js', 'js/travel.js',

@@ -6,7 +6,7 @@ import { initPages, pageActions, pageInput, pageChange, renderGoals, renderGlow,
 import { initTravel, renderTravel, todayTravelCard, travelActions, travelInput, travelChange } from './travel.js';
 import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.4';
+const VERSION = '1.5';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
