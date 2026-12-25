@@ -6,7 +6,7 @@ import { initPages, pageActions, pageInput, pageChange, renderGoals, renderGlow,
 import { initTravel, renderTravel, todayTravelCard, travelActions, travelInput, travelChange } from './travel.js';
 import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.5';
+const VERSION = '1.6';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
@@ -237,6 +237,7 @@ function renderToday() {
   const snapDays = [...new Set(state.investments.map((x) => x.date))].sort();
   const invPrev = snapDays.length >= 2 ? plats.reduce((s, p) => s + (latest(p, snapDays[snapDays.length - 2])?.value || 0), 0) : null;
   const invDiff = invPrev ? ((invTotal - invPrev) / invPrev) * 100 : null;
+  const invGain = gainNow(plats);
   const moods = moodByDay();
   const week = [];
   for (let i = 6; i >= 0; i--) {
@@ -302,7 +303,8 @@ function renderToday() {
     <div class="tile tap" data-action="go-tab" data-tab="invest">
       <div class="small muted">Investments</div>
       <div class="big" data-count="${invTotal}">${idr(invTotal)}</div>
-      <div class="small">${invDiff == null ? '<span class="muted">Update your values monthly to see the trend.</span>'
+      <div class="small">${invGain?.pct != null ? `<span class="${invGain.gain >= 0 ? 'delta-good' : 'delta-bad'}">${invGain.gain >= 0 ? '▲' : '▼'} ${pctTxt(invGain.pct)}</span> <span class="muted">${signed(invGain.gain)} overall</span>`
+        : invDiff == null ? '<span class="muted">Update your values monthly to see the trend.</span>'
         : `<span class="${invDiff >= 0 ? 'delta-good' : 'delta-bad'}">${invDiff >= 0 ? '▲' : '▼'} ${Math.abs(invDiff).toFixed(1)}%</span> <span class="muted">since last update</span>`}</div>
     </div>
     ${memory ? `<div class="tile tap" data-action="open-diary" data-id="${memory.id}">
@@ -794,6 +796,48 @@ function latest(platform, upTo = '9999') {
   return sortedSnaps().filter((s) => s.platform === platform && s.date <= upTo).pop();
 }
 
+/** What was put in (cost basis) for a platform, as of a date. Null if never entered. */
+function basisAt(platform, upTo = '9999') {
+  const s = sortedSnaps().filter((x) => x.platform === platform && x.date <= upTo && x.invested != null).pop();
+  return s ? s.invested : null;
+}
+/** Value, cost basis and gain over the platforms that have a cost basis. */
+function gainNow(plats) {
+  let value = 0, basis = 0, n = 0;
+  for (const p of plats) {
+    const v = latest(p), b = basisAt(p);
+    if (!v || b == null) continue;
+    value += v.value; basis += b; n++;
+  }
+  return n ? { value, basis, gain: value - basis, pct: basis ? ((value - basis) / basis) * 100 : null } : null;
+}
+/** Month-by-month performance: change in value minus new money put in. */
+function monthlyPerformance(plats) {
+  const months = [...new Set(state.investments.map((x) => x.date.slice(0, 7)))].sort();
+  const rows = [];
+  months.forEach((m, i) => {
+    const end = m + '-31';
+    const prevEnd = i ? months[i - 1] + '-31' : null;
+    let gain = 0, added = 0, startValue = 0, value = 0, basis = 0, n = 0;
+    for (const p of plats) {
+      const cur = latest(p, end), bc = basisAt(p, end);
+      if (!cur || bc == null) continue;
+      const prev = prevEnd ? latest(p, prevEnd) : null, bp = prevEnd ? basisAt(p, prevEnd) : null;
+      const vp = prev && bp != null ? prev.value : 0, bpp = prev && bp != null ? bp : 0;
+      gain += (cur.value - bc) - (vp - bpp);
+      added += bc - bpp;
+      startValue += vp; value += cur.value; basis += bc; n++;
+    }
+    if (!n) return;
+    const base = startValue + Math.max(0, added);
+    rows.push({ month: m, first: !rows.length, gain, added, value, basis, pct: base ? (gain / base) * 100 : null });
+  });
+  return rows;
+}
+const monthName = (m) => fromYmd(m + '-01').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+const signed = (v) => `${v >= 0 ? '+' : '−'}${idr(Math.abs(v))}`;
+const pctTxt = (v) => v == null ? '' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`;
+
 /** Platforms keep the same colour slot forever (by name), so colours never shuffle. */
 function allocation(plats) {
   const parts = [];
@@ -814,6 +858,10 @@ function renderInvest() {
   const days = [...new Set(snaps.map((s) => s.date))];
   const history = days.map((d) => ({ x: fromYmd(d).getTime(), y: plats.reduce((s, p) => s + (latest(p, d)?.value || 0), 0) }));
   const last = snaps[snaps.length - 1];
+  const g = gainNow(plats);
+  const noBasis = plats.filter((p) => latest(p) && basisAt(p) == null);
+  const perf = monthlyPerformance(plats);
+  const perfMax = Math.max(1, ...perf.map((r) => Math.abs(r.gain)));
 
   return `
   <div class="header">
@@ -824,7 +872,22 @@ function renderInvest() {
     <div class="small muted">Total investments</div>
     <div style="font-size:34px;font-weight:700" class="amount" data-count="${total}">${idr(total)}</div>
     ${last ? `<div class="small muted">Last updated ${dayLabel(last.date)}</div>` : '<div class="small muted">Tap Update values to enter what each account is worth today.</div>'}
+    ${g ? `<div class="inv-gain">
+      <div><span class="small muted">You put in</span><b>${idr(g.basis)}</b></div>
+      <div><span class="small muted">Gain / loss</span><b class="${g.gain >= 0 ? 'delta-good' : 'delta-bad'}">${g.gain >= 0 ? '▲' : '▼'} ${signed(g.gain)}</b></div>
+      <div><span class="small muted">Return</span><b class="${g.gain >= 0 ? 'delta-good' : 'delta-bad'}">${pctTxt(g.pct)}</b></div>
+    </div>${noBasis.length && last ? `<div class="small muted" style="margin-top:6px">Not counted yet: ${noBasis.map(esc).join(', ')}. Add what you put in to include them.</div>` : ''}`
+    : last ? '<div class="banner" style="margin:12px 0 0">💡 Add <b>what you put in</b> for each account (tap Update values) to see your gain and monthly performance.</div>' : ''}
   </div>
+  ${perf.length ? `<h2>Monthly performance</h2>
+  <div class="card perf">
+    ${perf.slice().reverse().map((r) => `<div class="perf-row">
+      <div class="perf-m"><b>${monthName(r.month)}</b><div class="small muted">${r.first ? 'Starting point' : r.added > 0 ? `You added ${idr(r.added)}` : r.added < 0 ? `You took out ${idr(-r.added)}` : 'No money added'}</div></div>
+      <div class="perf-bar"><i class="${r.gain >= 0 ? 'up' : 'down'}" style="width:${Math.max(2, (Math.abs(r.gain) / perfMax) * 50)}%"></i></div>
+      <div class="perf-v"><b class="${r.gain >= 0 ? 'delta-good' : 'delta-bad'}">${r.gain >= 0 ? '▲' : '▼'} ${signed(r.gain)}</b><div class="small muted">${r.first ? `${pctTxt(r.pct)} overall` : pctTxt(r.pct)}</div></div>
+    </div>`).join('')}
+    <p class="small muted" style="margin:10px 0 0">Gain = change in value minus money you added that month, so top-ups don't count as performance.</p>
+  </div>` : ''}
   ${history.length >= 2 ? `<h2>Over time</h2><div class="card">${lineChart(history, {
     height: 200, xLabel: (x) => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) })}</div>` : ''}
   ${total ? `
@@ -843,12 +906,15 @@ function renderInvest() {
       const items = snaps.filter((s) => s.platform === p);
       const before = items.length >= 2 ? items[items.length - 2] : null;
       const change = now && before && before.value > 0 ? ((now.value - before.value) / before.value) * 100 : null;
+      const b = basisAt(p);
+      const pg = now && b != null ? now.value - b : null;
       return `<div class="item tap" data-action="platform-history" data-platform="${esc(p)}">
         <div class="grow"><div><strong>${esc(p)}</strong></div>
           <div class="small muted">${now ? dayLabel(now.date) : 'No value yet'}</div></div>
         <div style="text-align:right">
           <div class="amount">${now ? idr(now.value) : '–'}</div>
-          ${change != null ? `<div class="small" style="color:${change >= 0 ? 'var(--green)' : 'var(--red)'}">${change >= 0 ? '+' : ''}${change.toFixed(1)}%</div>` : ''}
+          ${pg != null ? `<div class="small ${pg >= 0 ? 'delta-good' : 'delta-bad'}">${signed(pg)} (${pctTxt(b ? (pg / b) * 100 : null)})</div><div class="small muted">put in ${idr(b)}</div>`
+            : change != null ? `<div class="small" style="color:${change >= 0 ? 'var(--green)' : 'var(--red)'}">${change >= 0 ? '+' : ''}${change.toFixed(1)}%</div>` : ''}
           ${now && total ? `<div class="small muted">${Math.round((now.value / total) * 100)}% of total</div>` : ''}
         </div></div>`;
     }).join('')}
@@ -858,8 +924,9 @@ function renderInvest() {
 
 function openUpdateValues() {
   const values = {};
-  for (const p of platforms()) values[p] = latest(p)?.value ?? '';
-  const form = { date: today(), values };
+  const invested = {};
+  for (const p of platforms()) { values[p] = latest(p)?.value ?? ''; invested[p] = basisAt(p) ?? ''; }
+  const form = { date: today(), values, invested };
   openSheet({
     form,
     render: () => `${sheetHead('Update values',
@@ -867,12 +934,13 @@ function openUpdateValues() {
       '<button class="primary" data-action="save-values">Save</button>')}
       <div class="sheet-body">
         <label class="field"><span>Date</span><input type="date" data-values-date value="${form.date}"></label>
-        <h2>Current value in rupiah</h2>
-        <div class="list">
-          ${Object.keys(form.values).map((p) => `<div class="item"><div class="grow">${esc(p)}</div><span class="muted">Rp</span>
-            <input style="max-width:200px;text-align:right" inputmode="numeric" data-value="${esc(p)}" value="${form.values[p] === '' ? '' : num(form.values[p])}" placeholder="skip"></div>`).join('')}
+        <div class="val-grid">
+          <div></div><div class="small muted">Value now (Rp)</div><div class="small muted">Total put in (Rp)</div>
+          ${Object.keys(form.values).map((p) => `<div class="val-name">${esc(p)}</div>
+            <input inputmode="numeric" data-value="${esc(p)}" value="${form.values[p] === '' ? '' : num(form.values[p])}" placeholder="skip">
+            <input inputmode="numeric" data-invested="${esc(p)}" value="${form.invested[p] === '' || form.invested[p] == null ? '' : num(form.invested[p])}" placeholder="cost basis">`).join('')}
         </div>
-        <p class="small muted">Last values are filled in. Clear a field to skip it.</p>
+        <p class="small muted"><b>Value now</b> is what the app shows today. <b>Total put in</b> is all the money you've deposited minus withdrawals (your cost basis). Raise it when you top up; your gain won't count top-ups. Last numbers are filled in, clear a value to skip that account.</p>
         <div class="row" style="margin-top:12px"><input id="new-platform" placeholder="Another account, e.g. Bibit"><button data-action="add-platform">Add</button></div>
       </div>`,
   });
@@ -884,7 +952,8 @@ async function saveValues() {
   let t = Date.now();
   for (const [platform, v] of Object.entries(form.values)) {
     if (v === '' || v == null) continue;
-    items.push({ id: db.newId(), platform, date: form.date, value: Number(v), createdAt: t++ });
+    const inv = form.invested?.[platform];
+    items.push({ id: db.newId(), platform, date: form.date, value: Number(v), ...(inv === '' || inv == null ? {} : { invested: Number(inv) }), createdAt: t++ });
   }
   await db.putMany('investments', items);
   state.investments.push(...items);
@@ -902,9 +971,11 @@ function openPlatformHistory(platform) {
         ${items.length >= 2 ? `<div class="card">${lineChart(items.map((s) => ({ x: fromYmd(s.date).getTime(), y: s.value })), {
           xLabel: (x) => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) })}</div>` : ''}
         <h2>History</h2>
+        <p class="small muted">Fill in <b>Put in</b> for past dates to see older monthly performance.</p>
         <div class="list">
-          ${items.length ? items.slice().reverse().map((s) => `<div class="item"><div class="grow">${dayLabel(s.date)}</div>
-            <div class="amount">${idr(s.value)}</div><button class="plain danger" data-action="delete-snapshot" data-id="${s.id}">Delete</button></div>`).join('')
+          ${items.length ? items.slice().reverse().map((s) => `<div class="item"><div class="grow">${dayLabel(s.date)}<div class="amount">${idr(s.value)}</div></div>
+            <label class="small muted" style="text-align:right">Put in (Rp)<br><input style="max-width:150px;text-align:right" inputmode="numeric" data-snap-basis="${s.id}" value="${s.invested == null ? '' : num(s.invested)}" placeholder="add"></label>
+            <button class="plain danger" data-action="delete-snapshot" data-id="${s.id}">Delete</button></div>`).join('')
             : '<div class="item muted">No values yet.</div>'}
         </div>
       </div>`;
@@ -1202,7 +1273,7 @@ const actions = {
   'add-platform': () => {
     const input = $('#new-platform');
     const name = input.value.trim();
-    if (name && !(name in sheet.form.values)) sheet.form.values[name] = '';
+    if (name && !(name in sheet.form.values)) { sheet.form.values[name] = ''; sheet.form.invested[name] = ''; }
     renderSheet();
   },
   'save-values': () => saveValues(),
@@ -1299,6 +1370,13 @@ document.addEventListener('change', (ev) => {
     renderSheet();
   } else if (el.hasAttribute('data-values-date') && el.value) {
     sheet.form.date = el.value;
+  } else if (el.dataset.snapBasis !== undefined) {
+    const snap = state.investments.find((x) => x.id === el.dataset.snapBasis);
+    if (snap) {
+      const v = el.value.trim();
+      if (v === '') delete snap.invested; else snap.invested = digits(v);
+      db.put('investments', snap).then(() => { render(); toast('Saved'); });
+    }
   }
 });
 
@@ -1343,6 +1421,13 @@ document.addEventListener('input', (ev) => {
   } else if (el.dataset.value !== undefined) {
     const v = el.value.trim();
     sheet.form.values[el.dataset.value] = v === '' ? '' : digits(v);
+    if (v !== '') el.value = num(digits(v));
+  } else if (el.dataset.invested !== undefined) {
+    const v = el.value.trim();
+    sheet.form.invested[el.dataset.invested] = v === '' ? '' : digits(v);
+    if (v !== '') el.value = num(digits(v));
+  } else if (el.dataset.snapBasis !== undefined) {
+    const v = el.value.trim();
     if (v !== '') el.value = num(digits(v));
   }
 });

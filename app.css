@@ -382,3 +382,26 @@ input[type=range] { accent-color: var(--accent); }
 .exp-filter .chip { white-space: nowrap; }
 .bar-row.tap { cursor: pointer; }
 .bar-row.dim { opacity: .35; }
+
+/* ---------- Investment gains ---------- */
+.inv-gain { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.inv-gain > div { background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+.inv-gain span { display: block; }
+.inv-gain b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.perf-row { display: grid; grid-template-columns: minmax(130px, 1.2fr) 1fr minmax(120px, auto); gap: 12px; align-items: center; padding: 10px 0; }
+.perf-row + .perf-row { border-top: 1px solid var(--line); }
+.perf-bar { position: relative; height: 12px; }
+.perf-bar::before { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: var(--line); }
+.perf-bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.perf-bar i.up { left: calc(50% + 1px); background: var(--green); }
+.perf-bar i.down { right: calc(50% + 1px); background: var(--red); }
+.perf-v { text-align: right; font-variant-numeric: tabular-nums; }
+.val-grid { display: grid; grid-template-columns: minmax(80px, 1fr) 1fr 1fr; gap: 8px; align-items: center; margin: 14px 0 8px; }
+.val-grid input { width: 100%; text-align: right; min-width: 0; }
+.val-name { font-weight: 600; }
+@media (max-width: 560px) { .perf-row { grid-template-columns: 1fr auto; } .perf-bar { display: none; } .inv-gain b { font-size: 14px; } }
+@media (max-width: 560px) {
+  .inv-gain { grid-template-columns: 1fr; gap: 6px; }
+  .inv-gain > div { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; }
+  .inv-gain b { font-size: 15px; }
+}
