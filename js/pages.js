@@ -864,11 +864,7 @@ export function openReview(m) {
             ${st.days ? `<div class="mood-split">${st.moodCounts.map((n, i) => n ? `<span style="flex:${n};background:${C.MOOD_COLORS[i]}" title="${C.MOODS[i][1]}: ${n}"></span>` : '').join('')}</div>` : ''}</div>
           <div class="tile"><div class="small muted">📈 Investments</div><div class="big">${C.idr(st.invEnd)}</div>
             <div class="small">${invDiff == null ? '<span class="muted">Update values monthly to see change.</span>' : `<span class="${invDiff >= 0 ? 'delta-good' : 'delta-bad'}">${invDiff >= 0 ? '▲' : '▼'} ${Math.abs(invDiff).toFixed(1)}%</span> <span class="muted">this month</span>`}</div></div>
-          <div class="tile"><div class="small muted">💖 Glow · 💪 Mindset</div>
-            <div class="small">Self-care done: <b>${st.glow == null ? '–' : Math.round(st.glow * 100) + '%'}</b></div>
-            <div class="small">Non-negotiables done: <b>${st.mind == null ? '–' : Math.round(st.mind * 100) + '%'}</b></div>
-            <div class="small">Hard things logged: <b>${st.hardCount}</b></div></div>
-          <div class="tile"><div class="small muted">🎯 ${m.slice(0, 4)} resolutions</div>
+          <div class="tile" style="grid-column:1/-1"><div class="small muted">🎯 ${m.slice(0, 4)} resolutions</div>
             ${goals.length ? goals.slice(0, 4).map((g) => `<div class="small">${C.esc(g.title)} <b>${Math.round(goalFraction(g) * 100)}%</b></div>`).join('') : '<div class="small muted">None set for this year.</div>'}</div>
         </div>
         ${st.best ? `<h2>A moment to remember</h2><div class="card">${C.MOODS[st.best.mood - 1][0]} <b>${C.dayLabel(st.best.date)}</b><div style="margin-top:6px">${C.esc(st.best.text.trim().slice(0, 300))}${st.best.text.trim().length > 300 ? '…' : ''}</div></div>` : ''}

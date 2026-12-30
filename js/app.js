@@ -2,11 +2,11 @@ import * as db from './db.js';
 import { parse, detectBank, normalize } from './parser.js';
 import { categoriesFor, suggestCategory, learningKey, iconFor } from './categorizer.js';
 import { readLines } from './ocr.js';
-import { initPages, pageActions, pageInput, pageChange, renderGoals, renderGlow, renderMindset, prepareGlow, prepareMindset, todayResolutionsCard, todayReviewCard, habitSummary, openReview as openMonthReview, renderReviews, reviewInput, GOAL_YEAR } from './pages.js';
+import { initPages, pageActions, pageInput, pageChange, renderGoals, todayResolutionsCard, todayReviewCard, openReview as openMonthReview, renderReviews, reviewInput, GOAL_YEAR } from './pages.js';
 import { initTravel, renderTravel, todayTravelCard, travelActions, travelInput, travelChange } from './travel.js';
 import { spendCalendar, yearPixels, donut, ring, countUp, confetti, MOOD_COLORS, SERIES } from './visuals.js';
 
-const VERSION = '1.6';
+const VERSION = '1.7';
 const BANKS = ['BCA', 'OCBC', 'Jago', 'Cash', 'Other'];
 const PLATFORMS = ['Stockbit', 'Gotrade', 'Pluang', 'Binance', 'MEXC'];
 const MOODS = [['😞', 'Rough'], ['🙁', 'Low'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']];
@@ -44,7 +44,7 @@ const state = {
   tripId: null,
   tripSection: 'plan',
   hardLevel: 1,
-  tab: localStorage.getItem('tab') || 'today',
+  tab: ['glow', 'mindset'].includes(localStorage.getItem('tab')) ? 'today' : (localStorage.getItem('tab') || 'today'),
   month: monthKey(new Date()),
   catFilter: null,
   diarySearch: '',
@@ -167,7 +167,7 @@ function render() {
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === tabKey);
   document.body.dataset.page = state.tab;
   const view = $('#view');
-  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, goals: renderGoals, travel: renderTravel, glow: renderGlow, mindset: renderMindset, more: renderMore, invest: renderInvest, settings: renderSettings }[state.tab]();
+  view.innerHTML = { today: renderToday, money: renderMoney, diary: renderDiary, goals: renderGoals, travel: renderTravel, more: renderMore, invest: renderInvest, settings: renderSettings }[state.tab]();
   countUp(view, (v, sign) => (sign ? signedIdr(v) : idr(v)));
   if (state.tab === 'settings') fillStorageInfo();
 }
@@ -263,18 +263,6 @@ function renderToday() {
   <div style="margin-top:12px">${todayResolutionsCard()}</div>
   ${todayReviewCard() ? `<div style="margin-top:12px">${todayReviewCard()}</div>` : ''}
 
-  <div class="grid2" style="margin-top:12px">
-    <div class="tile tap glow-tile" data-action="go-tab" data-tab="glow">
-      <div class="small">💖 Glow today</div>
-      <div class="big">${habitSummary('glow').done}/${habitSummary('glow').total}</div>
-      <div class="small">${habitSummary('glow').done === habitSummary('glow').total && habitSummary('glow').total ? 'All glowed up ✨' : 'Self-care checklist'}</div>
-    </div>
-    <div class="tile tap mind-tile" data-action="go-tab" data-tab="mindset">
-      <div class="small">💪 Non-negotiables</div>
-      <div class="big">${habitSummary('mindset').done}/${habitSummary('mindset').total}</div>
-      <div class="small">${habitSummary('mindset').streak ? `🔥 ${habitSummary('mindset').streak}-day perfect streak` : 'Stay disciplined today'}</div>
-    </div>
-  </div>
 
   <div class="grid2" style="margin-top:12px">
     <div class="tile tap" data-action="go-tab" data-tab="diary">
@@ -1438,8 +1426,6 @@ async function start() {
   try {
     const all = await Promise.all(db.STORES.map((s) => db.getAll(s)));
     db.STORES.forEach((name, i) => (state[name] = all[i]));
-    await prepareGlow();
-    await prepareMindset();
   } catch (e) {
     $('#view').innerHTML = `<div class="banner">Reflect couldn't open its storage: ${esc(e.message)}. If you're in a Private Browsing tab, open Reflect in a normal tab.</div>`;
     return;
